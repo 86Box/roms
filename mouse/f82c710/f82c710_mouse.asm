@@ -86,6 +86,8 @@ D_DRIVER	equ	10		; far pointer to the driver
 D_BASE		equ	14		; UPC mouse data port
 D_OLD15		equ	16		; far pointer to the previous INT 15h
 D_ENT		equ	20		; 3 far pointers: previous INT 74h, 71h, 0Ah
+D_ENT9		equ	24
+D_ENT2		equ	28
 
 ; Offsets for registers on the stack in the INT 15h handler
 C2_BP		equ	0
@@ -324,36 +326,34 @@ pb_exit:
 isr_irq12:
 	push	ax
 	push	ax
-	mov	al,0
+	push	bx
+	mov	bx,0
 	jmp	short isr_common
 
 isr_irq9:
 	push	ax
 	push	ax
-	mov	al,1
+	push	bx
+	mov	bx,4
 	jmp	short isr_common
 
 isr_irq2:
 	push	ax
 	push	ax
-	mov	al,2
+	push	bx
+	mov	bx,8
 
 isr_common:
 	push	bp
 	mov	bp,sp
 	push	ax
-	push	bx
 	push	dx
 	push	ds
-	xor	ah,ah
-	mov	bx,ax
-	shl	bx,1			; index in D_ENT
-	shl	bx,1
-	call	load_ds
+	call	load_ds			; BX = index in D_ENT
 	mov	ax,[bx+D_ENT]
-	mov	[bp+2],ax
-	mov	ax,[bx+D_ENT+2]
 	mov	[bp+4],ax
+	mov	ax,[bx+D_ENT+2]
+	mov	[bp+6],ax
 
 	mov	dx,[D_BASE]
 	inc	dx
@@ -370,18 +370,18 @@ isr_eoi_master:
 	call	process_byte
 	pop	ds
 	pop	dx
-	pop	bx
 	pop	ax
 	pop	bp
+	pop	bx
 	add	sp,4
 	iret
 
 isr_chain:
 	pop	ds
 	pop	dx
-	pop	bx
 	pop	ax
 	pop	bp
+	pop	bx
 	retf
 
 ;=========================================================================
@@ -973,7 +973,7 @@ ri_install:
 	mov	di,01D0h
 	mov	ax,offset isr_irq12
 	call	hook_vec
-	mov	bx,D_ENT+4		; IRQ 2/9
+	mov	bx,D_ENT9		; IRQ 2/9
 	mov	di,01C4h
 	mov	ax,offset isr_irq9
 	call	hook_vec
@@ -981,7 +981,7 @@ ri_install:
 	jmp	short ri_hooked
 
 ri_xt:
-	mov	bx,D_ENT+8		; IRQ 2
+	mov	bx,D_ENT2		; IRQ 2
 	mov	di,0028h
 	mov	ax,offset isr_irq2
 	call	hook_vec
