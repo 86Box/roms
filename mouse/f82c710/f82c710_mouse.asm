@@ -918,6 +918,12 @@ ri_scan:
 	in	al,dx
 	cmp	al,0FFh			; floating bus, no card here
 	je	ri_scan
+	mov	al,STAT_CLEAR		; other devices may share the range, so
+	out	dx,al			; check that the port behaves like the
+	in	al,dx			; UPC status register
+	and	al,0DFh
+	cmp	al,45h			; CLEAR, TX_IDLE, DEV_IDLE
+	jne	ri_scan
 	jmp	short ri_probe
 ri_default:
 	mov	si,UPC_STD_BASE
