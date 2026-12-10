@@ -85,9 +85,10 @@ D_DATA		equ	2		; 8 bytes
 D_DRIVER	equ	10		; far pointer to the driver
 D_BASE		equ	14		; UPC mouse data port
 D_OLD15		equ	16		; far pointer to the previous INT 15h
-D_ENT		equ	20		; 3 far pointers: previous INT 74h, 71h, 0Ah
+D_ENT		equ	20		; far pointers: previous INT 74h, 71h, 0Ah, 0Dh
 D_ENT9		equ	24
 D_ENT2		equ	28
+D_ENT5		equ	32
 
 ; Offsets for registers on the stack in the INT 15h handler
 C2_BP		equ	0
@@ -342,6 +343,13 @@ isr_irq2:
 	push	ax
 	push	bx
 	mov	bx,8
+	jmp	short isr_common
+
+isr_irq5:
+	push	ax
+	push	ax
+	push	bx
+	mov	bx,12
 
 isr_common:
 	push	bp
@@ -363,7 +371,7 @@ isr_common:
 
 	mov	al,20h
 	cmp	bx,8
-	je	isr_eoi_master
+	jae	isr_eoi_master		; IRQ 2 and IRQ 5 are on the master PIC
 	out	0A0h,al			; slave PIC
 isr_eoi_master:
 	out	20h,al
@@ -1002,6 +1010,10 @@ ri_xt:
 	call	hook_vec
 
 ri_hooked:
+	mov	bx,D_ENT5		; IRQ 5, for cards jumpered to it
+	mov	di,0034h
+	mov	ax,offset isr_irq5
+	call	hook_vec
 
 ;-------------------------------------------------------------------------
 ; Report a pointing device in the equipment flags, and display the banner.
@@ -1030,7 +1042,7 @@ ri_hooked:
 	out	0A1h,al
 ri_unmask_xt:
 	in	al,21h
-	and	al,0FBh			; unmask IRQ 2
+	and	al,0DBh			; unmask IRQ 2 and IRQ 5
 	out	21h,al
 
 ri_exit:
