@@ -85,7 +85,10 @@ D_DATA		equ	2		; 8 bytes
 D_DRIVER	equ	10		; far pointer to the driver
 D_BASE		equ	14		; UPC mouse data port
 D_OLD15		equ	16		; far pointer to the previous INT 15h
-D_ENT		equ	20		; 3 far pointers: previous INT 74h, 71h, 0Ah
+D_ENT		equ	20		; far pointers: previous INT 74h, 71h, 0Ah, 0Dh
+D_ENT9		equ	24
+D_ENT2		equ	28
+D_ENT5		equ	32
 
 ; Offsets for registers on the stack in the INT 15h handler
 C2_BP		equ	0
@@ -324,36 +327,41 @@ pb_exit:
 isr_irq12:
 	push	ax
 	push	ax
-	mov	al,0
+	push	bx
+	mov	bx,0
 	jmp	short isr_common
 
 isr_irq9:
 	push	ax
 	push	ax
-	mov	al,1
+	push	bx
+	mov	bx,4
 	jmp	short isr_common
 
 isr_irq2:
 	push	ax
 	push	ax
-	mov	al,2
+	push	bx
+	mov	bx,8
+	jmp	short isr_common
+
+isr_irq5:
+	push	ax
+	push	ax
+	push	bx
+	mov	bx,12
 
 isr_common:
 	push	bp
 	mov	bp,sp
 	push	ax
-	push	bx
 	push	dx
 	push	ds
-	xor	ah,ah
-	mov	bx,ax
-	shl	bx,1			; index in D_ENT
-	shl	bx,1
-	call	load_ds
+	call	load_ds			; BX = index in D_ENT
 	mov	ax,[bx+D_ENT]
-	mov	[bp+2],ax
-	mov	ax,[bx+D_ENT+2]
 	mov	[bp+4],ax
+	mov	ax,[bx+D_ENT+2]
+	mov	[bp+6],ax
 
 	mov	dx,[D_BASE]
 	inc	dx
@@ -363,25 +371,25 @@ isr_common:
 
 	mov	al,20h
 	cmp	bx,8
-	je	isr_eoi_master
+	jae	isr_eoi_master		; IRQ 2 and IRQ 5 are on the master PIC
 	out	0A0h,al			; slave PIC
 isr_eoi_master:
 	out	20h,al
 	call	process_byte
 	pop	ds
 	pop	dx
-	pop	bx
 	pop	ax
 	pop	bp
+	pop	bx
 	add	sp,4
 	iret
 
 isr_chain:
 	pop	ds
 	pop	dx
-	pop	bx
 	pop	ax
 	pop	bp
+	pop	bx
 	retf
 
 ;=========================================================================
@@ -897,6 +905,27 @@ ri_leave_cfg:
 	jmp	short ri_probe
 
 ri_standalone:
+	mov	bx,offset std_bases
+ri_scan:
+	cs:
+	mov	si,[bx]
+	or	si,si
+	jz	ri_default		; nothing found, use the default
+	inc	bx
+	inc	bx
+	mov	dx,si
+	inc	dx
+	in	al,dx
+	cmp	al,0FFh			; floating bus, no card here
+	je	ri_scan
+	mov	al,STAT_CLEAR		; other devices may share the range, so
+	out	dx,al			; check that the port behaves like the
+	in	al,dx			; UPC status register
+	and	al,0DFh
+	cmp	al,45h			; CLEAR, TX_IDLE, DEV_IDLE
+	jne	ri_scan
+	jmp	short ri_probe
+ri_default:
 	mov	si,UPC_STD_BASE
 
 ;-------------------------------------------------------------------------
@@ -973,26 +1002,24 @@ ri_install:
 	mov	di,01D0h
 	mov	ax,offset isr_irq12
 	call	hook_vec
-	mov	bx,D_ENT+4		; IRQ 2/9
+	mov	bx,D_ENT9		; IRQ 2/9
 	mov	di,01C4h
 	mov	ax,offset isr_irq9
 	call	hook_vec
 
-	in	al,0A1h
-	and	al,0EDh			; unmask IRQ 9 and IRQ 12
-	out	0A1h,al
-	jmp	short ri_unmask_master
+	jmp	short ri_hooked
 
 ri_xt:
-	mov	bx,D_ENT+8		; IRQ 2
+	mov	bx,D_ENT2		; IRQ 2
 	mov	di,0028h
 	mov	ax,offset isr_irq2
 	call	hook_vec
 
-ri_unmask_master:
-	in	al,21h
-	and	al,0FBh			; unmask IRQ 2
-	out	21h,al
+ri_hooked:
+	mov	bx,D_ENT5		; IRQ 5, for cards jumpered to it
+	mov	di,0034h
+	mov	ax,offset isr_irq5
+	call	hook_vec
 
 ;-------------------------------------------------------------------------
 ; Report a pointing device in the equipment flags, and display the banner.
@@ -1009,6 +1036,21 @@ ri_unmask_master:
 	mov	si,offset msg_end
 	call	print_str
 
+; Unmask the interrupts last, so the system BIOS cannot be interrupted while
+; the banner is being displayed.
+	mov	ax,0F000h
+	mov	es,ax
+	es:
+	cmp	byte [0FFFEh],0FCh
+	jne	ri_unmask_xt
+	in	al,0A1h
+	and	al,0EDh			; unmask IRQ 9 and IRQ 12
+	out	0A1h,al
+ri_unmask_xt:
+	in	al,21h
+	and	al,0DBh			; unmask IRQ 2 and IRQ 5
+	out	21h,al
+
 ri_exit:
 	pop	es
 	pop	ds
@@ -1022,8 +1064,12 @@ ri_exit:
 	popf
 	retf
 
+; Possible base addresses of the standalone card, 02D4h first.
+std_bases:
+	dw	02D4h, 0234h, 0254h, 0294h, 0
+
 msg_banner:
-	db	'PS/2 QuickPort mouse BIOS (F82C710) at ', 0
+	db	0Dh, 0Ah, 'PS/2 QuickPort mouse BIOS (F82C710) at ', 0
 msg_end:
 	db	'h', 0Dh, 0Ah, 0
 
