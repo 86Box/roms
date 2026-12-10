@@ -978,10 +978,7 @@ ri_install:
 	mov	ax,offset isr_irq9
 	call	hook_vec
 
-	in	al,0A1h
-	and	al,0EDh			; unmask IRQ 9 and IRQ 12
-	out	0A1h,al
-	jmp	short ri_unmask_master
+	jmp	short ri_hooked
 
 ri_xt:
 	mov	bx,D_ENT+8		; IRQ 2
@@ -989,10 +986,7 @@ ri_xt:
 	mov	ax,offset isr_irq2
 	call	hook_vec
 
-ri_unmask_master:
-	in	al,21h
-	and	al,0FBh			; unmask IRQ 2
-	out	21h,al
+ri_hooked:
 
 ;-------------------------------------------------------------------------
 ; Report a pointing device in the equipment flags, and display the banner.
@@ -1009,6 +1003,21 @@ ri_unmask_master:
 	mov	si,offset msg_end
 	call	print_str
 
+; Unmask the interrupts last, so the system BIOS cannot be interrupted while
+; the banner is being displayed.
+	mov	ax,0F000h
+	mov	es,ax
+	es:
+	cmp	byte [0FFFEh],0FCh
+	jne	ri_unmask_xt
+	in	al,0A1h
+	and	al,0EDh			; unmask IRQ 9 and IRQ 12
+	out	0A1h,al
+ri_unmask_xt:
+	in	al,21h
+	and	al,0FBh			; unmask IRQ 2
+	out	21h,al
+
 ri_exit:
 	pop	es
 	pop	ds
@@ -1023,7 +1032,7 @@ ri_exit:
 	retf
 
 msg_banner:
-	db	'PS/2 QuickPort mouse BIOS (F82C710) at ', 0
+	db	0Dh, 0Ah, 'PS/2 QuickPort mouse BIOS (F82C710) at ', 0
 msg_end:
 	db	'h', 0Dh, 0Ah, 0
 
