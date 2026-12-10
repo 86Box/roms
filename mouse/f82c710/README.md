@@ -8,7 +8,8 @@ It supports both:
 
 * the F82C710 itself: the ROM unlocks the configuration registers and, if the
   mouse base address is unset, programs it to 02D4h; and
-* the standalone QuickPort mouse card at 02D4h.
+* the standalone QuickPort mouse card at 02D4h, 0234h, 0254h or 0294h
+  (the first one that responds is used).
 
 On AT-class machines (model byte FCh) the ROM hooks IRQ 12 (INT 74h) and
 IRQ 9 (INT 71h); otherwise it hooks IRQ 2 (INT 0Ah). A 1 KB block is taken

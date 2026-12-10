@@ -897,6 +897,21 @@ ri_leave_cfg:
 	jmp	short ri_probe
 
 ri_standalone:
+	mov	bx,offset std_bases
+ri_scan:
+	cs:
+	mov	si,[bx]
+	or	si,si
+	jz	ri_default		; nothing found, use the default
+	inc	bx
+	inc	bx
+	mov	dx,si
+	inc	dx
+	in	al,dx
+	cmp	al,0FFh			; floating bus, no card here
+	je	ri_scan
+	jmp	short ri_probe
+ri_default:
 	mov	si,UPC_STD_BASE
 
 ;-------------------------------------------------------------------------
@@ -1030,6 +1045,10 @@ ri_exit:
 	pop	ax
 	popf
 	retf
+
+; Possible base addresses of the standalone card, 02D4h first.
+std_bases:
+	dw	02D4h, 0234h, 0254h, 0294h, 0
 
 msg_banner:
 	db	0Dh, 0Ah, 'PS/2 QuickPort mouse BIOS (F82C710) at ', 0
